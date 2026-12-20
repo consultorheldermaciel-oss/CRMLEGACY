@@ -109,7 +109,11 @@ export function DayView({
               <div key={m} className="contents">
                 <div
                   className="bg-white p-1 text-right"
-                  style={{ fontSize: onHour ? 10 : 9, color: onHour ? '#8A8F98' : '#C7CAD1' }}
+                  style={{
+                    fontSize: onHour ? 13 : 11,
+                    fontWeight: onHour ? 700 : 600,
+                    color: onHour ? '#1A1D23' : '#6B7280',
+                  }}
                 >
                   {timeStr}
                 </div>
