@@ -147,17 +147,13 @@ export function WeekView({
                     if (covering) {
                       const cons = consultantById.get(covering.consultant_id)
                       return (
-                        <div key={ds} className="bg-white min-h-[36px] p-0.5 flex flex-col gap-0.5">
+                        <div key={ds} className="bg-white min-h-[36px] p-0.5">
                           <button
                             type="button"
                             onClick={() => (covering.locked_by_lider ? onConflict(covering) : undefined)}
-                            className="rounded h-full min-h-4 flex items-center px-1.5 w-full"
-                            style={{ background: cons?.color ?? '#666', opacity: 0.55, cursor: covering.locked_by_lider ? 'pointer' : 'default' }}
-                          >
-                            <span className="text-white text-[9.5px] font-semibold truncate">
-                              {cons?.name.split(' ')[0]}
-                            </span>
-                          </button>
+                            className="rounded h-full min-h-4 w-full"
+                            style={{ background: cons?.color ?? '#666', cursor: covering.locked_by_lider ? 'pointer' : 'default' }}
+                          />
                         </div>
                       )
                     }
@@ -216,11 +212,9 @@ export function WeekView({
                         <button
                           type="button"
                           onClick={() => (covering.locked_by_lider ? onConflict(covering) : undefined)}
-                          className="rounded h-full min-h-4 w-full flex items-center px-1.5"
-                          style={{ background: apptColor(covering), opacity: 0.55, cursor: covering.locked_by_lider ? 'pointer' : 'default' }}
-                        >
-                          <span className="text-white text-[9.5px] font-semibold truncate">{covering.client_name}</span>
-                        </button>
+                          className="rounded h-full min-h-4 w-full"
+                          style={{ background: apptColor(covering), cursor: covering.locked_by_lider ? 'pointer' : 'default' }}
+                        />
                       </div>
                     )
                   }
