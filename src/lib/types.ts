@@ -96,6 +96,26 @@ export interface HotLead {
 
 export type PolicyStatus = 'ativa' | 'entregue' | 'cancelada'
 
+export interface GoogleCalendarConnection {
+  id: string
+  consultant_id: string
+  google_calendar_id: string
+  last_synced_at: string | null
+  created_at: string
+}
+
+export interface GoogleCalendarDraft {
+  id: string
+  consultant_id: string
+  google_event_id: string
+  summary: string | null
+  description: string | null
+  date: string
+  time: string
+  duration: number
+  created_at: string
+}
+
 export interface Policy {
   id: string
   client_id: string

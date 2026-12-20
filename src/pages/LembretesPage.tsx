@@ -5,10 +5,18 @@ import { useUi } from '../context/UiContext'
 import { taskUrgency } from '../lib/domain'
 import { dateLabel } from '../lib/format'
 import { computeBirthdayReminders } from '../lib/birthdays'
-import { isManagerRole } from '../lib/types'
+import { isManagerRole, type AppointmentType } from '../lib/types'
 import { resolveViewScope } from '../lib/viewScope'
 import { getExistingPushSubscription, isPushSupported, subscribeToPush, unsubscribeFromPush } from '../lib/push'
 import { PendingInvitesPanel } from '../components/PendingInvitesPanel'
+
+const TYPE_CHOICES: [AppointmentType, string][] = [
+  ['abordagem', 'Abordagem'],
+  ['fechamento', 'Fechamento'],
+  ['entrega', 'Entrega'],
+  ['outros', 'Outros'],
+  ['evento', 'Evento'],
+]
 
 const LEAD_OPTIONS = [10, 15, 30, 60, 120]
 
@@ -58,7 +66,9 @@ export function LembretesPage() {
   return (
     <div className="flex flex-col gap-5 max-w-[640px]">
       <PendingInvitesPanel />
+      <GoogleCalendarDraftsPanel />
       <NotificationsCard />
+      <GoogleCalendarCard />
 
       <div className="bg-card border border-border rounded-2xl p-5">
         <div className="font-heading font-bold text-[17px] mb-1">👉 Alertas Cutucão</div>
@@ -325,6 +335,127 @@ function NotificationsCard() {
           </label>
         )}
         {whatsappError && <div className="text-[11.5px] font-semibold text-[#B23030] mt-2">{whatsappError}</div>}
+      </div>
+    </div>
+  )
+}
+
+function GoogleCalendarCard() {
+  const { profile } = useAuth()
+  const { googleCalendarConnections, startGoogleCalendarConnect, disconnectGoogleCalendar } = useCrm()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  if (!profile) return null
+  const connection = googleCalendarConnections.find((c) => c.consultant_id === profile.id)
+
+  async function handleConnect() {
+    setBusy(true)
+    setError(null)
+    const { error } = await startGoogleCalendarConnect()
+    if (error) {
+      setError(error)
+      setBusy(false)
+    }
+    // on success the browser navigates away to Google, so no need to clear busy
+  }
+
+  async function handleDisconnect() {
+    setBusy(true)
+    await disconnectGoogleCalendar()
+    setBusy(false)
+  }
+
+  return (
+    <div className="bg-card border border-border rounded-2xl p-5">
+      <div className="font-heading font-bold text-[17px] mb-1">🗓️ Google Calendar</div>
+      <div className="text-xs text-text-faint mb-3.5">
+        Conecte sua agenda do Google — os eventos aparecem aqui embaixo pra você classificar com um toque, sem
+        precisar digitar tudo de novo no Legacy.
+      </div>
+
+      {connection ? (
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#E4F5EA] text-[#1E7A46]">
+            ✅ Conectado
+          </span>
+          {connection.last_synced_at && (
+            <span className="text-[11px] text-text-faint">
+              última sincronização: {new Date(connection.last_synced_at).toLocaleString('pt-BR')}
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleDisconnect}
+            className="bg-transparent border border-[#D8D5CD] rounded-lg px-3 py-1.5 text-[12px] font-semibold disabled:opacity-60"
+          >
+            Desconectar
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={handleConnect}
+          className="bg-navy text-white border-none rounded-lg px-3.5 py-2.5 text-[13px] font-bold disabled:opacity-60"
+        >
+          {busy ? 'Abrindo o Google…' : '🗓️ Conectar meu Google Calendar'}
+        </button>
+      )}
+      {error && <div className="text-[11.5px] font-semibold text-[#B23030] mt-2.5">{error}</div>}
+    </div>
+  )
+}
+
+function GoogleCalendarDraftsPanel() {
+  const { consultants, googleCalendarDrafts, classifyGoogleCalendarDraft, dismissGoogleCalendarDraft } = useCrm()
+  const { viewingId } = useUi()
+  const { isGestorView, memberIds } = resolveViewScope(consultants, viewingId)
+  const scopedDrafts = memberIds ? googleCalendarDrafts.filter((d) => memberIds.includes(d.consultant_id)) : googleCalendarDrafts
+  const consultantById = new Map(consultants.map((c) => [c.id, c]))
+
+  if (scopedDrafts.length === 0) return null
+
+  return (
+    <div className="bg-[#EAF0FA] border border-[#C7D7EE] rounded-2xl p-4.5">
+      <div className="font-heading font-bold text-[15px] mb-1 text-[#0B2D5B]">
+        📥 Importados do Google ({scopedDrafts.length})
+      </div>
+      <div className="text-[12px] text-text-faint mb-3">Toque num tipo pra transformar em agendamento de verdade.</div>
+      <div className="flex flex-col gap-2.5">
+        {scopedDrafts.map((d) => (
+          <div key={d.id} className="bg-white rounded-xl px-3.5 py-3">
+            <div className="flex items-center justify-between gap-2.5 flex-wrap mb-2">
+              <div>
+                <div className="text-[13px] font-semibold">{d.summary || 'Evento sem título'}</div>
+                <div className="text-[11.5px] text-text-faint">
+                  {isGestorView && `${consultantById.get(d.consultant_id)?.name.split(' ')[0] ?? '—'} · `}
+                  {dateLabel(d.date)} às {d.time}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => dismissGoogleCalendarDraft(d.id)}
+                className="bg-transparent border-none text-text-faint text-[11.5px] font-semibold"
+              >
+                Descartar
+              </button>
+            </div>
+            <div className="flex gap-1.5 flex-wrap">
+              {TYPE_CHOICES.map(([type, label]) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => classifyGoogleCalendarDraft(d.id, type)}
+                  className="rounded-full px-3 py-1.5 text-[11.5px] font-semibold border border-[#D8D5CD] hover:border-[#0B2D5B]"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   )

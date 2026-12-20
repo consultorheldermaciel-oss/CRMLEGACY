@@ -2,7 +2,20 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { supabase, functionErrorMessage } from '../lib/supabase'
 import { useAuth } from './AuthContext'
 import { computeAutoCutucaoCandidates, computeAutoLeadFrioCandidates } from '../lib/autoCutucao'
-import type { Appointment, Client, Dependent, HotLead, Policy, Profile, Reminder, Task, WeeklySelfReport } from '../lib/types'
+import type {
+  Appointment,
+  AppointmentType,
+  Client,
+  Dependent,
+  GoogleCalendarConnection,
+  GoogleCalendarDraft,
+  HotLead,
+  Policy,
+  Profile,
+  Reminder,
+  Task,
+  WeeklySelfReport,
+} from '../lib/types'
 import { buildWeeklyReport, compareSelfReport, type SelfReportInput } from '../lib/report'
 import { dstr } from '../lib/format'
 
@@ -16,6 +29,8 @@ interface CrmState {
   policies: Policy[]
   hotLeads: HotLead[]
   selfReports: WeeklySelfReport[]
+  googleCalendarConnections: GoogleCalendarConnection[]
+  googleCalendarDrafts: GoogleCalendarDraft[]
   dismissedReminderIds: Set<string>
   loading: boolean
   refresh: () => Promise<void>
@@ -73,6 +88,10 @@ interface CrmState {
   createHotLeadsBulk: (payload: Omit<HotLead, 'id' | 'created_at'>[]) => Promise<{ error: string | null; count: number }>
   removeHotLead: (id: string) => Promise<void>
   submitSelfReport: (weekStart: string, input: SelfReportInput) => Promise<{ error: string | null; hasDivergence: boolean }>
+  startGoogleCalendarConnect: () => Promise<{ error: string | null }>
+  disconnectGoogleCalendar: () => Promise<void>
+  classifyGoogleCalendarDraft: (draftId: string, type: AppointmentType) => Promise<void>
+  dismissGoogleCalendarDraft: (draftId: string) => Promise<void>
 }
 
 const CrmContext = createContext<CrmState | undefined>(undefined)
@@ -88,13 +107,15 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   const [policies, setPolicies] = useState<Policy[]>([])
   const [hotLeads, setHotLeads] = useState<HotLead[]>([])
   const [selfReports, setSelfReports] = useState<WeeklySelfReport[]>([])
+  const [googleCalendarConnections, setGoogleCalendarConnections] = useState<GoogleCalendarConnection[]>([])
+  const [googleCalendarDrafts, setGoogleCalendarDrafts] = useState<GoogleCalendarDraft[]>([])
   const [dismissedReminderIds, setDismissedReminderIds] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
 
   async function refresh() {
     if (!session) return
     setLoading(true)
-    const [c, a, t, r, d, dep, cli, pol, hot, self] = await Promise.all([
+    const [c, a, t, r, d, dep, cli, pol, hot, self, gcalConn, gcalDraft] = await Promise.all([
       supabase.from('profiles').select('*').order('created_at'),
       supabase.from('appointments').select('*').order('date').order('time'),
       supabase.from('tasks').select('*').order('deadline'),
@@ -105,6 +126,10 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       supabase.from('policies').select('*').order('created_at'),
       supabase.from('hot_leads').select('*').order('created_at', { ascending: false }),
       supabase.from('weekly_self_reports').select('*').order('week_start', { ascending: false }),
+      // Never select refresh_token here — it's a Google OAuth credential and
+      // this list is also visible to the consultor's líder (manages() RLS).
+      supabase.from('google_calendar_connections').select('id, consultant_id, google_calendar_id, last_synced_at, created_at'),
+      supabase.from('google_calendar_drafts').select('*').order('date').order('time'),
     ])
     setConsultants((c.data as Profile[]) ?? [])
     setAppointments((a.data as Appointment[]) ?? [])
@@ -116,6 +141,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     setPolicies((pol.data as Policy[]) ?? [])
     setHotLeads((hot.data as HotLead[]) ?? [])
     setSelfReports((self.data as WeeklySelfReport[]) ?? [])
+    setGoogleCalendarConnections((gcalConn.data as GoogleCalendarConnection[]) ?? [])
+    setGoogleCalendarDrafts((gcalDraft.data as GoogleCalendarDraft[]) ?? [])
     setLoading(false)
   }
 
@@ -137,6 +164,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'policies' }, () => refresh())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'hot_leads' }, () => refresh())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'weekly_self_reports' }, () => refresh())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'google_calendar_connections' }, () => refresh())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'google_calendar_drafts' }, () => refresh())
       .subscribe()
 
     return () => {
@@ -489,6 +518,67 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     return { error: null, hasDivergence }
   }
 
+  // Kicks off the Google OAuth consent flow for the CALLER's own calendar —
+  // the Edge Function reads who's asking from the Supabase JWT it verifies
+  // itself, builds a signed `state`, and hands back the Google URL to
+  // redirect the browser to. The actual token exchange happens on Google's
+  // callback to google-oauth-callback, not here.
+  async function startGoogleCalendarConnect() {
+    const { data, error } = await supabase.functions.invoke('google-oauth-start')
+    if (error) return { error: await functionErrorMessage(error) }
+    if (data?.error) return { error: data.error as string }
+    const url = data?.url as string | undefined
+    if (!url) return { error: 'Não recebi o link de autorização do Google.' }
+    window.location.href = url
+    return { error: null }
+  }
+
+  async function disconnectGoogleCalendar() {
+    if (!session) return
+    await supabase.from('google_calendar_connections').delete().eq('consultant_id', session.user.id)
+    await refresh()
+  }
+
+  // Turns a raw Google Calendar draft into a real appointment — the only
+  // moment a Google event gains the business meaning (abordagem/fechamento/
+  // etc.) the rest of the app depends on — then removes the draft.
+  async function classifyGoogleCalendarDraft(draftId: string, type: AppointmentType) {
+    const draft = googleCalendarDrafts.find((d) => d.id === draftId)
+    if (!draft) return
+    const created = await createAppointment({
+      consultant_id: draft.consultant_id,
+      client_name: draft.summary?.trim() || 'Evento do Google',
+      type,
+      event_kind: type === 'evento' ? 'Evento do Google Calendar' : null,
+      duration: Math.max(1, Math.round(draft.duration)),
+      date: draft.date,
+      time: draft.time,
+      status: 'agendado',
+      wants_manager: false,
+      manager_response: null,
+      locked_by_lider: false,
+      anamnese: {},
+      policy_closed: null,
+      premium: null,
+      product: null,
+      capital_segurado: null,
+      capital_segurado_ah: null,
+      recommendations: 0,
+      notes: draft.description ?? null,
+      policy_delivered: null,
+      fechamento_agendado: false,
+      linked_appointment_id: null,
+    })
+    if (!created) return
+    await supabase.from('google_calendar_drafts').delete().eq('id', draftId)
+    await refresh()
+  }
+
+  async function dismissGoogleCalendarDraft(draftId: string) {
+    await supabase.from('google_calendar_drafts').delete().eq('id', draftId)
+    await refresh()
+  }
+
   const value = useMemo(
     () => ({
       consultants,
@@ -500,6 +590,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       policies,
       hotLeads,
       selfReports,
+      googleCalendarConnections,
+      googleCalendarDrafts,
       dismissedReminderIds,
       loading,
       refresh,
@@ -536,9 +628,27 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       createHotLeadsBulk,
       removeHotLead,
       submitSelfReport,
+      startGoogleCalendarConnect,
+      disconnectGoogleCalendar,
+      classifyGoogleCalendarDraft,
+      dismissGoogleCalendarDraft,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [consultants, appointments, tasks, reminders, dependents, clients, policies, hotLeads, selfReports, dismissedReminderIds, loading],
+    [
+      consultants,
+      appointments,
+      tasks,
+      reminders,
+      dependents,
+      clients,
+      policies,
+      hotLeads,
+      selfReports,
+      googleCalendarConnections,
+      googleCalendarDrafts,
+      dismissedReminderIds,
+      loading,
+    ],
   )
 
   return <CrmContext.Provider value={value}>{children}</CrmContext.Provider>
