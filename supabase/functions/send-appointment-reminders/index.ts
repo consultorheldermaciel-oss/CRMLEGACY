@@ -1,6 +1,6 @@
 // Edge Function: send-appointment-reminders
 // Runs on a schedule (a Supabase Cron Job hitting this URL every minute) and
-// does three independent things:
+// does four independent things:
 //   1. Alerts each consultor whose next appointment just entered their
 //      configured lead time (profiles.notify_lead_minutes, default 30).
 //   2. Alerts the líder (profiles.manager_id of the appointment's owner) as
@@ -9,7 +9,9 @@
 //      is "you were called into something", not a start-time reminder.
 //   3. Alerts the líder when a consultor's weekly self-report (migration
 //      0026) diverges from what the system computed automatically.
-// All three are push notification, plus optionally WhatsApp for whoever
+//   4. Alerts the assigned consultor once per new Cutucão task (migration
+//      0032) — manual or auto-generated (entrega/recalibrar/lead_frio).
+// All four are push notification, plus optionally WhatsApp for whoever
 // opted into that channel (profiles.notify_whatsapp). Acts on behalf of the
 // whole team via the service role key — there's no single authenticated
 // caller, since this is only ever invoked by the scheduler.
@@ -272,5 +274,41 @@ Deno.serve(async (req) => {
     }
   }
 
-  return json({ ok: true, sent, managerSent, divergenceSent })
+  // Cutucão task alert — manual or auto-generated (entrega/recalibrar/
+  // lead_frio, migrations 0021/0029) tasks only ever showed up inside the
+  // app's own Lembretes screen. Alert the assigned consultor once, the same
+  // one-shot pattern as `reminder_sent`/`manager_notified` above.
+  const { data: pendingTasks, error: tasksError } = await admin
+    .from('tasks')
+    .select('id, consultant_id, text, deadline')
+    .eq('notified', false)
+    .eq('done', false)
+  if (tasksError) return json({ error: tasksError.message }, 500)
+
+  let taskSent = 0
+  if (pendingTasks && pendingTasks.length > 0) {
+    const assigneeIds = [...new Set(pendingTasks.map((t) => t.consultant_id))]
+    const { data: assignees } = await admin
+      .from('profiles')
+      .select('id, notify_whatsapp, phone')
+      .in('id', assigneeIds)
+    const assigneeById = new Map((assignees ?? []).map((p) => [p.id as string, p]))
+
+    for (const task of pendingTasks) {
+      const [y, m, d] = (task.deadline as string).split('-')
+      const title = '📌 Cutucão Legacy'
+      const body = `${task.text} — prazo ${d}/${m}/${y}`
+      await pushToProfile(admin, task.consultant_id, title, body)
+
+      const assignee = assigneeById.get(task.consultant_id)
+      if (assignee?.notify_whatsapp && assignee.phone) {
+        await sendWhatsApp(assignee.phone as string, title, body)
+      }
+      taskSent++
+
+      await admin.from('tasks').update({ notified: true }).eq('id', task.id)
+    }
+  }
+
+  return json({ ok: true, sent, managerSent, divergenceSent, taskSent })
 })

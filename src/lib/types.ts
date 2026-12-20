@@ -174,6 +174,7 @@ export interface Task {
   auto_kind: 'entrega' | 'recalibrar' | 'lead_frio' | null
   auto_policy_id: string | null
   auto_lead_id: string | null
+  notified: boolean
   created_at: string
 }
 
