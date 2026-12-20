@@ -58,6 +58,16 @@ interface CrmState {
     excludeConsultantId?: string | null,
   ) => Promise<boolean>
   updateMyColor: (color: string) => Promise<{ error: string | null }>
+  updateMyProfileInfo: (info: {
+    name: string
+    phone: string | null
+    birth_date: string | null
+    address: string | null
+    spouse_name: string | null
+    spouse_phone: string | null
+    spouse_birth_date: string | null
+    spouse_email: string | null
+  }) => Promise<{ error: string | null }>
   updateMyNotifyLeadMinutes: (minutes: number) => Promise<{ error: string | null }>
   updateMyNotifyWhatsapp: (enabled: boolean) => Promise<{ error: string | null }>
   savePushSubscription: (sub: { endpoint: string; p256dh: string; auth: string }) => Promise<{ error: string | null }>
@@ -320,6 +330,31 @@ export function CrmProvider({ children }: { children: ReactNode }) {
 
   async function updateMyColor(color: string) {
     const { error } = await supabase.rpc('set_own_color', { new_color: color })
+    if (error) return { error: error.message }
+    await refresh()
+    return { error: null }
+  }
+
+  async function updateMyProfileInfo(info: {
+    name: string
+    phone: string | null
+    birth_date: string | null
+    address: string | null
+    spouse_name: string | null
+    spouse_phone: string | null
+    spouse_birth_date: string | null
+    spouse_email: string | null
+  }) {
+    const { error } = await supabase.rpc('set_own_profile_info', {
+      p_name: info.name,
+      p_phone: info.phone,
+      p_birth_date: info.birth_date,
+      p_address: info.address,
+      p_spouse_name: info.spouse_name,
+      p_spouse_phone: info.spouse_phone,
+      p_spouse_birth_date: info.spouse_birth_date,
+      p_spouse_email: info.spouse_email,
+    })
     if (error) return { error: error.message }
     await refresh()
     return { error: null }
@@ -608,6 +643,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       toggleHierarchy,
       checkLiderBusy,
       updateMyColor,
+      updateMyProfileInfo,
       updateMyNotifyLeadMinutes,
       updateMyNotifyWhatsapp,
       savePushSubscription,

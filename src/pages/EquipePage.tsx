@@ -387,9 +387,11 @@ function EditConsultantPanel({
     name: editing.name,
     birth_date: editing.birth_date ?? '',
     phone: editing.phone ?? '',
+    address: editing.address ?? '',
     spouse_name: editing.spouse_name ?? '',
     spouse_phone: editing.spouse_phone ?? '',
     spouse_birth_date: editing.spouse_birth_date ?? '',
+    spouse_email: editing.spouse_email ?? '',
     contract_start: editing.contract_start,
     commission_pct: editing.commission_pct,
     bonus_per_policy: editing.bonus_per_policy,
@@ -408,9 +410,11 @@ function EditConsultantPanel({
       name: toTitleCase(draft.name) || editing.name,
       birth_date: draft.birth_date || null,
       phone: draft.phone || null,
+      address: draft.address || null,
       spouse_name: draft.spouse_name ? toTitleCase(draft.spouse_name) : null,
       spouse_phone: draft.spouse_phone || null,
       spouse_birth_date: draft.spouse_birth_date || null,
+      spouse_email: draft.spouse_email || null,
       contract_start: draft.contract_start,
       commission_pct: Number(draft.commission_pct) || 0,
       bonus_per_policy: Number(draft.bonus_per_policy) || 0,
@@ -481,6 +485,13 @@ function EditConsultantPanel({
               className="border border-[#D8D5CD] rounded-lg px-2.5 py-2 text-[13px]"
             />
             <div className="text-[13px] text-text-muted flex items-center">{editing.email}</div>
+            <textarea
+              value={draft.address}
+              onChange={(e) => set('address', e.target.value)}
+              placeholder="Endereço"
+              rows={2}
+              className="border border-[#D8D5CD] rounded-lg px-2.5 py-2 text-[13px] col-span-2 resize-none"
+            />
           </div>
         </div>
         <div>
@@ -519,6 +530,12 @@ function EditConsultantPanel({
               value={draft.spouse_phone}
               onChange={(e) => set('spouse_phone', e.target.value)}
               placeholder="Telefone do cônjuge"
+              className="border border-[#D8D5CD] rounded-lg px-2.5 py-2 text-[13px]"
+            />
+            <input
+              value={draft.spouse_email}
+              onChange={(e) => set('spouse_email', e.target.value)}
+              placeholder="E-mail do cônjuge"
               className="border border-[#D8D5CD] rounded-lg px-2.5 py-2 text-[13px]"
             />
             <label className="text-xs text-text-muted flex flex-col gap-1 col-span-2 max-w-[200px]">

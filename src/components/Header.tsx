@@ -77,6 +77,7 @@ export function Header() {
   if (isGestor) navDefs.push(['equipe', 'Equipe'])
   else navDefs.push(['remuneracao', 'Minha remuneração'])
   navDefs.push(['lembretes', 'Lembretes'])
+  if (!isGestor) navDefs.push(['cadastro', '📋 Meu Cadastro'])
 
   return (
     <>

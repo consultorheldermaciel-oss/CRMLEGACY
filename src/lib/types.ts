@@ -47,9 +47,11 @@ export interface Profile {
   email: string | null
   avatar_url: string | null
   birth_date: string | null
+  address: string | null
   spouse_name: string | null
   spouse_birth_date: string | null
   spouse_phone: string | null
+  spouse_email: string | null
   contract_start: string
   commission_pct: number
   bonus_per_policy: number

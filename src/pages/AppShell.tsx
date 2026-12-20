@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Header } from '../components/Header'
 import { TaskModal } from '../components/modals/TaskModal'
+import { useAuth } from '../context/AuthContext'
 import { useUi } from '../context/UiContext'
 import { DashboardPage } from './DashboardPage'
 import { EquipePage } from './EquipePage'
@@ -10,6 +11,7 @@ import { LembretesPage } from './LembretesPage'
 import { CarteiraPage } from './CarteiraPage'
 import { HotListPage } from './HotListPage'
 import { FunnelPage } from './FunnelPage'
+import { CadastroPage } from './CadastroPage'
 
 const GCAL_MESSAGES: Record<string, { text: string; ok: boolean }> = {
   connected: { text: '✅ Google Calendar conectado! Os eventos vão aparecer em Lembretes pra você classificar.', ok: true },
@@ -18,6 +20,7 @@ const GCAL_MESSAGES: Record<string, { text: string; ok: boolean }> = {
 }
 
 export function AppShell() {
+  const { profile } = useAuth()
   const { screen, setScreen } = useUi()
   const [searchParams, setSearchParams] = useSearchParams()
   const [gcalBanner, setGcalBanner] = useState<{ text: string; ok: boolean } | null>(null)
@@ -35,6 +38,13 @@ export function AppShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Mandatory onboarding: a consultor can't use the rest of the app until
+  // these are filled in (líder asked for this specifically, to have phone/
+  // birth date/address for every consultor before January 1st) — overrides
+  // whatever screen is selected, regardless of nav clicks.
+  const cadastroRequired =
+    profile?.role === 'consultor' && (!profile.phone || !profile.birth_date || !profile.address)
+
   return (
     <div className="min-h-screen bg-bg">
       <Header />
@@ -50,13 +60,20 @@ export function AppShell() {
         </div>
       )}
       <main className="px-4 sm:px-7 py-6 max-w-[1400px] mx-auto pb-16">
-        {screen === 'dashboard' && <DashboardPage />}
-        {screen === 'equipe' && <EquipePage />}
-        {screen === 'remuneracao' && <RemuneracaoPage />}
-        {screen === 'lembretes' && <LembretesPage />}
-        {screen === 'carteira' && <CarteiraPage />}
-        {screen === 'hotlist' && <HotListPage />}
-        {screen === 'funil' && <FunnelPage />}
+        {cadastroRequired ? (
+          <CadastroPage />
+        ) : (
+          <>
+            {screen === 'dashboard' && <DashboardPage />}
+            {screen === 'equipe' && <EquipePage />}
+            {screen === 'remuneracao' && <RemuneracaoPage />}
+            {screen === 'lembretes' && <LembretesPage />}
+            {screen === 'carteira' && <CarteiraPage />}
+            {screen === 'hotlist' && <HotListPage />}
+            {screen === 'funil' && <FunnelPage />}
+            {screen === 'cadastro' && <CadastroPage />}
+          </>
+        )}
       </main>
       <TaskModal />
     </div>
