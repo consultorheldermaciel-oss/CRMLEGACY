@@ -10,7 +10,7 @@ import { toTitleCase } from '../lib/format'
  * Required fields (name/phone/birth_date/address) are what AppShell checks
  * to decide whether to force this screen before anything else. */
 export function CadastroPage() {
-  const { profile } = useAuth()
+  const { profile, refreshProfile } = useAuth()
   const { updateMyProfileInfo, dependents, createDependent, updateDependent, removeDependent } = useCrm()
   const [name, setName] = useState(profile?.name ?? '')
   const [phone, setPhone] = useState(profile?.phone ?? '')
@@ -48,6 +48,11 @@ export function CadastroPage() {
     setSaving(false)
     if (error) setError(error)
     else {
+      // updateMyProfileInfo refreshes CrmContext's own consultant list, but
+      // AppShell's "is cadastro still required" gate reads from AuthContext's
+      // profile — a separate snapshot that only this call updates, otherwise
+      // the gate never notices and keeps blocking the rest of the app.
+      await refreshProfile()
       setSaved(true)
       setTimeout(() => setSaved(false), 2500)
     }
